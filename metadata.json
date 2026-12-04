@@ -1,0 +1,6 @@
+{
+  "name": "Number Five Over the Valley",
+  "description": "A cat, a red biplane and 26 golden bells. Fly through the sunlit valley in your browser.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
