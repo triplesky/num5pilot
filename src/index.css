@@ -1,5 +1,6 @@
 @import "tailwindcss";
 
+/* Base page: same colours and font stack as the original game. */
 html,
 body,
 #root {
@@ -8,16 +9,386 @@ body,
   height: 100%;
   overflow: hidden;
   background: #bfe3f2;
-  font-family: "Segoe UI", "Plus Jakarta Sans", "Hiragino Sans", system-ui, -apple-system, sans-serif;
+  font-family: "Segoe UI", "Hiragino Sans", system-ui, sans-serif;
   user-select: none;
   -webkit-user-select: none;
+  /* A full-screen game: no page scrolling, pinch zoom, long-press menus or tap highlights. */
+  overscroll-behavior: none;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.hud-text-shadow {
+#view {
+  touch-action: none;
+}
+
+/* Loading screen (original: #load) */
+#load {
+  position: fixed;
+  inset: 0;
+  background: linear-gradient(#8fcdf0, #e6f3ea);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.9s;
+  z-index: 5;
+}
+#load i {
+  display: block;
+  width: 160px;
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #d8392b var(--p, 0%), #ffffffa0 var(--p, 0%));
+}
+#load.off {
+  opacity: 0;
+  transition: none;
+  pointer-events: none;
+}
+
+/* HUD (original: #hud) */
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
   color: #fffaf0;
-  text-shadow: 0 1px 3px rgba(18, 48, 74, 0.8), 0 2px 14px rgba(18, 48, 74, 0.6);
+  text-shadow: 0 1px 3px #12304acc, 0 2px 14px #12304a99;
+}
+#hud .tr {
+  position: absolute;
+  right: calc(26px + env(safe-area-inset-right, 0px));
+  top: calc(20px + env(safe-area-inset-top, 0px));
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-align: right;
+  line-height: 1.5;
+  transition: opacity 0.5s;
+}
+#hud .mid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 7%;
+  text-align: center;
+  transition: opacity 0.6s;
+}
+#hud .mid b {
+  display: block;
+  font-size: 40px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+#hud .mid span {
+  display: block;
+  margin-top: 8px;
+  font-size: 17px;
+  font-weight: 600;
+}
+#hud .off {
+  opacity: 0;
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+/* Small utility controls: on desktop they stay hidden until the pointer moves, so the default
+   view matches the original; on touch devices there is no hover, so they are always visible. */
+#tools {
+  position: fixed;
+  left: calc(18px + env(safe-area-inset-left, 0px));
+  top: calc(16px + env(safe-area-inset-top, 0px));
+  display: flex;
+  gap: 8px;
+  opacity: 0;
+  transition: opacity 0.35s;
+  pointer-events: none;
+  z-index: 12;
+}
+#tools.show {
+  opacity: 1;
+  pointer-events: auto;
+}
+#tools button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: rgba(18, 48, 74, 0.45);
+  color: #fffaf0;
+  font: 600 12px/1 "Segoe UI", "Hiragino Sans", system-ui, sans-serif;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 0.15s;
+}
+#tools button:hover {
+  background: rgba(18, 48, 74, 0.72);
+}
+#tools button:focus-visible {
+  outline: 2px solid #fffaf0;
+  outline-offset: 2px;
+}
+
+#pause {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(18, 38, 58, 0.5);
+  color: #fffaf0;
+  text-shadow: 0 1px 3px #12304acc, 0 2px 14px #12304a99;
+  pointer-events: none;
+}
+#pause div {
+  text-align: center;
+  padding: 0 24px;
+}
+#pause b {
+  display: block;
+  font-size: 34px;
+  font-weight: 700;
+}
+#pause span {
+  display: block;
+  margin-top: 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+#nogl {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  font: 600 18px/1.5 system-ui, sans-serif;
+  color: #fff;
+  background: #24304f;
+  padding: 24px;
+}
+
+/* ───────────────────────── Touch controls: frosted glass ───────────────────────── */
+
+:root {
+  --stick-size: clamp(132px, 24vmin, 196px);
+  --glass-edge: rgba(255, 255, 255, 0.3);
+  --glass-shadow: 0 20px 44px rgba(6, 18, 36, 0.32), 0 2px 6px rgba(6, 18, 36, 0.18);
+  --glass-inner: inset 0 1.5px 1px rgba(255, 255, 255, 0.6), inset 0 -1.5px 2px rgba(255, 255, 255, 0.14),
+    inset 0 0 34px rgba(255, 255, 255, 0.07);
+}
+
+#touch-stick {
+  position: fixed;
+  left: calc(22px + env(safe-area-inset-left, 0px));
+  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  width: var(--stick-size);
+  height: var(--stick-size);
+  border-radius: 50%;
+  z-index: 11;
+  touch-action: none;
+  cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
+}
+#touch-stick:active {
+  cursor: grabbing;
+}
+
+/* The frosted disc everything else sits on. */
+.stick-glass {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: linear-gradient(
+    155deg,
+    rgba(236, 245, 255, 0.36) 0%,
+    rgba(222, 236, 255, 0.14) 42%,
+    rgba(214, 230, 252, 0.1) 60%,
+    rgba(232, 243, 255, 0.24) 100%
+  );
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  backdrop-filter: blur(20px) saturate(140%);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow), var(--glass-inner);
+}
+
+.stick-rings {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.stick-ring {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.3);
+  stroke-width: 1.2;
+}
+.stick-disc {
+  fill: rgba(255, 255, 255, 0.07);
+  stroke: rgba(255, 255, 255, 0.24);
+  stroke-width: 1;
+}
+.stick-arc {
+  fill: none;
+  stroke: url(#stick-arc-grad);
+  stroke-width: 4.2;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 5px rgba(120, 200, 255, 0.95));
+  transition:
+    transform 0.18s ease-out,
+    stroke-dasharray 0.18s ease-out;
+}
+.stick-tick {
+  stroke: rgba(255, 255, 255, 0.42);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+.stick-arrow {
+  fill: rgba(255, 255, 255, 0.6);
+  transition: fill 0.12s;
+}
+.stick-arrow.on {
+  fill: #d6f0ff;
+  filter: drop-shadow(0 0 4px rgba(140, 210, 255, 0.95));
+}
+
+/* The plate the knob rides on. */
+.stick-plate {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 46%;
+  height: 46%;
+  margin: -23% 0 0 -23%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 32%, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.05) 70%);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  box-shadow:
+    inset 0 6px 14px rgba(10, 26, 48, 0.18),
+    inset 0 -2px 3px rgba(255, 255, 255, 0.25),
+    0 1px 2px rgba(255, 255, 255, 0.18);
+  pointer-events: none;
+}
+
+/* The glass knob: follows the finger, springs back on release. */
+.stick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 31%;
+  height: 31%;
+  margin: -15.5% 0 0 -15.5%;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 36% 28%,
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(255, 255, 255, 0.55) 18%,
+    rgba(255, 255, 255, 0.14) 46%,
+    rgba(150, 175, 205, 0.2) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.62);
+  box-shadow:
+    0 10px 20px rgba(8, 22, 42, 0.38),
+    0 2px 4px rgba(8, 22, 42, 0.25),
+    inset 0 -7px 12px rgba(110, 140, 175, 0.28),
+    inset 0 3px 4px rgba(255, 255, 255, 0.75);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  transition: transform 0.16s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  will-change: transform;
+  pointer-events: none;
+}
+.stick-knob.active {
+  transition: none;
+}
+
+/* Hold-to-boost button, bottom-right. */
+#touch-boost {
+  position: fixed;
+  right: calc(26px + env(safe-area-inset-right, 0px));
+  bottom: calc(30px + env(safe-area-inset-bottom, 0px));
+  width: clamp(76px, 15vmin, 104px);
+  height: clamp(76px, 15vmin, 104px);
+  border-radius: 50%;
+  border: 1px solid var(--glass-edge);
+  background: linear-gradient(
+    155deg,
+    rgba(236, 245, 255, 0.36) 0%,
+    rgba(222, 236, 255, 0.14) 45%,
+    rgba(232, 243, 255, 0.24) 100%
+  );
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  backdrop-filter: blur(20px) saturate(140%);
+  box-shadow: var(--glass-shadow), var(--glass-inner);
+  color: #fffaf0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 11;
+  touch-action: none;
+  cursor: pointer;
+  transition:
+    transform 0.08s ease-out,
+    box-shadow 0.12s;
+}
+#touch-boost svg {
+  width: 44%;
+  height: 44%;
+  filter: drop-shadow(0 1px 2px rgba(8, 22, 42, 0.35));
+}
+#touch-boost.down {
+  transform: scale(0.94);
+  background: linear-gradient(155deg, rgba(170, 220, 255, 0.44) 0%, rgba(120, 190, 255, 0.18) 100%);
+  box-shadow:
+    0 8px 18px rgba(6, 18, 36, 0.3),
+    0 0 22px rgba(120, 200, 255, 0.55),
+    var(--glass-inner);
+}
+
+/* ───────────────────────── Touch layout ───────────────────────── */
+
+/* The root gets `.touch` when the shell detects a phone or tablet (or `?touch=1`).
+   The title / result lockup stays at the bottom but is kept clear of the stick on the left and
+   the boost button on the right. */
+.touch #hud .mid {
+  left: calc(var(--stick-size) + 40px + env(safe-area-inset-left, 0px));
+  right: calc(clamp(76px, 15vmin, 104px) + 44px + env(safe-area-inset-right, 0px));
+}
+
+/* Narrow or short screens (phones, portrait tablets): the lockup moves to the top instead. */
+@media (max-width: 899px), (max-height: 499px) {
+  .touch #hud .mid {
+    bottom: auto;
+    top: calc(64px + env(safe-area-inset-top, 0px));
+    left: 0;
+    right: 0;
+    padding: 0 20px;
+  }
+  .touch #hud .mid b {
+    font-size: clamp(24px, 6vw, 34px);
+  }
+  .touch #hud .mid span {
+    margin-top: 6px;
+    font-size: clamp(12.5px, 3.3vw, 15px);
+  }
+  .touch #hud .tr {
+    font-size: 15px;
+  }
+  /* keep the button row clear of the bell counter on narrow phones */
+  .touch #tools .cam-label {
+    display: none;
+  }
+  .touch #pause b {
+    font-size: 28px;
+  }
+  .touch #pause span {
+    font-size: 14px;
+  }
 }

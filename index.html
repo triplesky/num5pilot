@@ -2,10 +2,19 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Full-screen game: no pinch zoom, and the canvas extends under the notch / home indicator. -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
     <title>Number Five Over the Valley</title>
     <meta name="description" content="A cat, a red biplane and 26 golden bells. Fly through the valley in your browser." />
     <meta name="theme-color" content="#8fcdf0" />
+    <!-- Add-to-home-screen on iOS and Android: opens without browser chrome. -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Number Five" />
     <meta property="og:title" content="Number Five Over the Valley" />
     <meta property="og:description" content="A cat, a red biplane and 26 golden bells. Fly through the valley in your browser." />
     <meta property="og:type" content="website" />

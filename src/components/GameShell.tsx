@@ -1,254 +1,217 @@
-import { useEffect, useRef, useState } from 'react';
-import { Camera, Pause, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react';
-import { HudSnapshot, ValleyEngine } from '../game/engine';
-import { TOTAL_BELLS, getFinishHeadline } from '../game/spline';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Camera, Maximize2, Minimize2, Pause, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { HudSnapshot, ValleyEngine, isWebGL2Available } from '../game/engine';
+import { isTouchDevice } from '../game/device';
+import { BoostButton, TouchStick } from './TouchStick';
 
 const CAMERA_LABELS = ['Normal', 'Wide', 'Close'] as const;
+
+const INITIAL_HUD: HudSnapshot = {
+  phase: 'title',
+  bells: 0,
+  total: 26,
+  time: '0:00',
+  title: 'Number Five Over the Valley',
+  sub: 'W S climb and dive, A D turn, or the arrows. Space boost, C camera, R start again',
+};
+
+const KEYBOARD_HINT = INITIAL_HUD.sub;
+const TOUCH_HINT = 'Drag the stick to steer. Hold the bolt to boost. Tap to take off.';
+
+/** The HUD copy comes from the game; on touch devices the keyboard wording is swapped for touch wording. */
+function hintFor(hud: HudSnapshot, touch: boolean): string {
+  if (!touch) return hud.sub;
+  if (hud.sub === KEYBOARD_HINT) return TOUCH_HINT;
+  return hud.sub.replace('R to fly again', 'Tap ↺ to fly again');
+}
 
 export function GameShell() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ValleyEngine | null>(null);
 
-  const [hud, setHud] = useState<HudSnapshot>({
-    gameState: 'title',
-    bells: 0,
-    totalBells: TOTAL_BELLS,
-    timeText: '0:00',
-    timeSec: 0,
-    cameraMode: 0,
-    muted: false,
-  });
+  const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+  const [progress, setProgress] = useState(0);
+  const [ready, setReady] = useState(false);
+  const [webgl2] = useState(() => isWebGL2Available());
+  const [touch] = useState(() => isTouchDevice());
+  const [film, setFilm] = useState(false);
+  const [cameraMode, setCameraMode] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [toolsVisible, setToolsVisible] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [canFullscreen] = useState(() => typeof document !== 'undefined' && !!document.fullscreenEnabled);
+  const hideTimer = useRef(0);
 
   useEffect(() => {
     const mount = mountRef.current;
-    if (!mount) return;
-    const params = new URLSearchParams(window.location.search);
-    const autoStart = params.get('autostart') === '1' || params.get('auto') === '1';
-    const rawU = params.get('u');
-    const startU = rawU !== null && rawU !== '' ? Number(rawU) : undefined;
+    if (!mount || !webgl2) return;
+    let cancelled = false;
+    let engine: ValleyEngine | null = null;
 
-    const engine = new ValleyEngine(
-      mount,
-      autoStart,
-      (snapshot) => {
-        setHud(snapshot);
+    ValleyEngine.create(mount, {
+      onHud: (snapshot) => {
+        if (!cancelled) setHud(snapshot);
       },
-      startU,
-    );
-    engineRef.current = engine;
-    (window as unknown as { __valleyEngine?: ValleyEngine }).__valleyEngine = engine;
+      onProgress: (fraction) => {
+        if (!cancelled) setProgress(fraction);
+      },
+      onReady: () => {
+        if (cancelled) return;
+        setReady(true);
+        setFilm(!!engineRef.current?.options.film);
+      },
+      onCameraMode: (mode) => setCameraMode(mode),
+      onPaused: (value) => setPaused(value),
+      onMuted: (value) => setMuted(value),
+    })
+      .then((created) => {
+        if (cancelled) {
+          created.dispose();
+          return;
+        }
+        engine = created;
+        engineRef.current = created;
+        created.start();
+      })
+      .catch((error) => {
+        console.error('Valley engine failed to start', error);
+      });
 
     return () => {
-      engine.dispose();
+      cancelled = true;
+      engine?.dispose();
       engineRef.current = null;
+    };
+  }, [webgl2]);
+
+  // The stylesheet keys the touch layout off this class.
+  useEffect(() => {
+    document.documentElement.classList.toggle('touch', touch);
+    return () => document.documentElement.classList.remove('touch');
+  }, [touch]);
+
+  // On desktop the utility controls fade in on pointer movement and hide again after a moment.
+  useEffect(() => {
+    const show = () => {
+      setToolsVisible(true);
+      window.clearTimeout(hideTimer.current);
+      hideTimer.current = window.setTimeout(() => setToolsVisible(false), 2600);
+    };
+    window.addEventListener('pointermove', show);
+    return () => {
+      window.removeEventListener('pointermove', show);
+      window.clearTimeout(hideTimer.current);
     };
   }, []);
 
-  const handleStart = (e?: React.MouseEvent<HTMLButtonElement>) => {
-    e?.currentTarget.blur();
-    engineRef.current?.start();
+  useEffect(() => {
+    const sync = () => setFullscreen(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+
+  const blur = (e: React.MouseEvent<HTMLButtonElement>) => e.currentTarget.blur();
+
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen?.();
+    else void document.documentElement.requestFullscreen?.().catch(() => {});
   };
 
-  const handleRestart = (e?: React.MouseEvent<HTMLButtonElement>) => {
-    e?.currentTarget.blur();
-    engineRef.current?.restart();
-  };
+  const onStick = useCallback((turn: number, climb: number) => {
+    engineRef.current?.setStick(turn, climb);
+  }, []);
 
-  const handlePause = (e?: React.MouseEvent<HTMLButtonElement>) => {
-    e?.currentTarget.blur();
-    engineRef.current?.togglePause();
-  };
+  const onBoost = useCallback((on: boolean) => {
+    engineRef.current?.setBoost(on);
+  }, []);
 
-  const handleResume = (e?: React.MouseEvent<HTMLButtonElement>) => {
-    e?.currentTarget.blur();
-    engineRef.current?.resume();
-  };
-
-  const handleMute = (e: React.MouseEvent<HTMLButtonElement>) => {
-    e.currentTarget.blur();
-    engineRef.current?.toggleMute();
-  };
-
-  const handleCamera = (e: React.MouseEvent<HTMLButtonElement>) => {
-    e.currentTarget.blur();
-    engineRef.current?.cycleCamera();
-  };
-
-  const finishTitle = getFinishHeadline(hud.bells, hud.totalBells);
+  const showTools = toolsVisible || touch;
 
   return (
-    <div className="relative h-full w-full overflow-hidden">
-      {/* Isolated WebGL mount container */}
-      <div
-        ref={mountRef}
-        data-testid="valley-canvas"
-        className="fixed inset-0 h-full w-full"
-      />
+    <>
+      <div ref={mountRef} data-testid="valley-canvas" className="fixed inset-0 h-full w-full" />
 
-      {/* Full-viewport pointer-events-none HUD overlay */}
-      <div className="pointer-events-none fixed inset-0 z-10 select-none">
-        {/* Top-left compact utility controls */}
-        <div className="pointer-events-auto absolute left-5 top-5 flex items-center gap-2">
+      {/* Loading screen, same look as the original */}
+      <div id="load" className={ready ? 'off' : undefined} aria-hidden={ready}>
+        <i style={{ ['--p' as string]: `${Math.round(progress * 100)}%` }} />
+      </div>
+
+      {webgl2 && !film && (
+        <div id="hud" aria-live="polite">
+          <div className={`tr${hud.phase === 'playing' ? '' : ' off'}`} data-testid="hud-counter">
+            {hud.bells} of {hud.total}
+            <br />
+            {hud.time}
+          </div>
+          <div className={`mid${hud.phase === 'playing' ? ' off' : ''}`}>
+            <b>{hud.title}</b>
+            <span>{hintFor(hud, touch)}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Touch controls: glass flight stick (bottom-left) and hold-to-boost button (bottom-right) */}
+      {webgl2 && touch && !film && hud.phase !== 'finished' && (
+        <>
+          <TouchStick onChange={onStick} />
+          <BoostButton onChange={onBoost} />
+        </>
+      )}
+
+      {/* Extra controls (not in the original): mute, camera, pause, restart, fullscreen.
+          On touch devices they stay on the result screen too, where there is no R key to restart with. */}
+      {webgl2 && !film && (hud.phase === 'playing' || (touch && hud.phase === 'finished')) && (
+        <div id="tools" className={showTools ? 'show' : undefined}>
+          <button type="button" tabIndex={-1} onClick={(e) => (blur(e), engineRef.current?.toggleMute())} title="Mute (M)">
+            {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+          </button>
           <button
             type="button"
             tabIndex={-1}
-            onClick={handleMute}
-            aria-label={hud.muted ? 'Unmute audio (M)' : 'Mute audio (M)'}
-            title={hud.muted ? 'Unmute (M)' : 'Mute (M)'}
-            className="flex h-9 w-9 items-center justify-center rounded-md bg-[#12304a]/45 text-[#fffaf0] transition-colors hover:bg-[#12304a]/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#fffaf0]"
+            onClick={(e) => {
+              blur(e);
+              const rig = engineRef.current?.flight.rig;
+              if (rig) {
+                rig.mode = (rig.mode + 1) % 3;
+                setCameraMode(rig.mode);
+              }
+            }}
+            title={`Camera: ${CAMERA_LABELS[cameraMode]} (C)`}
           >
-            {hud.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+            <Camera className="h-3.5 w-3.5" />
+            <span className="cam-label">{CAMERA_LABELS[cameraMode]}</span>
           </button>
-
-          {hud.gameState === 'playing' && (
-            <>
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={handleCamera}
-                aria-label={`Switch camera angle (${CAMERA_LABELS[hud.cameraMode]})`}
-                title={`Camera: ${CAMERA_LABELS[hud.cameraMode]} (C)`}
-                className="flex h-9 items-center gap-1.5 rounded-md bg-[#12304a]/45 px-2.5 text-xs font-semibold tracking-wide text-[#fffaf0] whitespace-nowrap transition-colors hover:bg-[#12304a]/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#fffaf0]"
-              >
-                <Camera className="h-3.5 w-3.5" />
-                <span>{CAMERA_LABELS[hud.cameraMode]}</span>
-              </button>
-
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={handlePause}
-                aria-label="Pause game (P)"
-                title="Pause (P / Esc)"
-                className="flex h-9 w-9 items-center justify-center rounded-md bg-[#12304a]/45 text-[#fffaf0] transition-colors hover:bg-[#12304a]/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#fffaf0]"
-              >
-                <Pause className="h-4 w-4" />
-              </button>
-
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={handleRestart}
-                aria-label="Restart flight (R)"
-                title="Restart (R)"
-                className="flex h-9 w-9 items-center justify-center rounded-md bg-[#12304a]/45 text-[#fffaf0] transition-colors hover:bg-[#12304a]/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#fffaf0]"
-              >
-                <RotateCcw className="h-4 w-4" />
-              </button>
-            </>
+          <button type="button" tabIndex={-1} onClick={(e) => (blur(e), engineRef.current?.togglePause())} title="Pause (P / Esc)">
+            {paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+          </button>
+          <button type="button" tabIndex={-1} onClick={(e) => (blur(e), engineRef.current?.restart())} title="Restart (R)">
+            <RotateCcw className="h-4 w-4" />
+          </button>
+          {canFullscreen && (
+            <button type="button" tabIndex={-1} onClick={(e) => (blur(e), toggleFullscreen())} title="Fullscreen">
+              {fullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+            </button>
           )}
         </div>
+      )}
 
-        {/* Top-right Bell Counter & Flight Timer (matching original layout) */}
-        <div
-          aria-live="polite"
-          data-testid="hud-counter"
-          className={`hud-text-shadow tabular-nums absolute right-7 top-5 text-right text-[18px] font-semibold leading-snug tracking-[0.02em] transition-opacity duration-500 ${
-            hud.gameState === 'playing' ? 'opacity-100' : 'opacity-0'
-          }`}
-        >
-          <div data-testid="bell-count">
-            {hud.bells} of {hud.totalBells}
+      {paused && (
+        <div id="pause">
+          <div>
+            <b>Flight Paused</b>
+            <span>{touch ? 'Tap play to resume · tap restart to start again' : 'P or Esc to resume · R to start again'}</span>
           </div>
-          <div data-testid="flight-timer">{hud.timeText}</div>
         </div>
+      )}
 
-        {/* Title Screen Bottom-Center Lockup */}
-        {hud.gameState === 'title' && (
-          <div className="hud-text-shadow pointer-events-auto absolute inset-x-0 bottom-[4.5%] flex flex-col items-center px-6 text-center">
-            <h1 className="text-[32px] font-bold tracking-[0.01em] sm:text-[42px]">
-              Number Five Over the Valley
-            </h1>
-            <p className="mt-1.5 max-w-none text-[14px] font-semibold sm:whitespace-nowrap sm:text-[16px]">
-              W S climb and dive, A D turn, or the arrows. Space boost, C camera, R start again
-            </p>
-            <button
-              type="button"
-              data-start="true"
-              onClick={handleStart}
-              className="mt-3.5 inline-flex items-center gap-2 rounded-lg bg-[#d22a22] px-6 py-2.5 text-sm font-semibold tracking-wide text-[#fffaf0] shadow-md transition-colors hover:bg-[#b8221b] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#fffaf0]"
-            >
-              <Play className="h-4 w-4 fill-current" />
-              <span>Fly</span>
-            </button>
-          </div>
-        )}
-
-        {/* Finish / Victory Screen */}
-        {hud.gameState === 'gameover' && (
-          <div className="hud-text-shadow pointer-events-auto absolute inset-x-0 bottom-[8%] flex flex-col items-center px-6 text-center">
-            <h2 className="text-[34px] font-bold tracking-[0.01em] sm:text-[40px]">
-              {finishTitle}
-            </h2>
-            <p className="mt-2 text-[17px] font-semibold tabular-nums">
-              {hud.bells} of {hud.totalBells} bells in {hud.timeText}. R to fly again
-            </p>
-            <button
-              type="button"
-              data-start="true"
-              onClick={handleStart}
-              className="mt-5 inline-flex items-center gap-2 rounded-lg bg-[#d22a22] px-6 py-2.5 text-sm font-semibold tracking-wide text-[#fffaf0] shadow-md transition-colors hover:bg-[#b8221b] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#fffaf0]"
-            >
-              <RotateCcw className="h-4 w-4" />
-              <span>Fly Again</span>
-            </button>
-          </div>
-        )}
-
-        {/* Pause Modal */}
-        {hud.gameState === 'paused' && (
-          <div className="pointer-events-auto fixed inset-0 z-20 flex items-center justify-center bg-[#12263a]/55 px-4">
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="pause-title"
-              className="w-full max-w-sm rounded-xl border border-[#fffaf0]/20 bg-[#1a334d]/95 p-6 text-center text-[#fffaf0] shadow-2xl"
-            >
-              <h2 id="pause-title" className="text-2xl font-bold tracking-tight">
-                Flight Paused
-              </h2>
-              <div className="mt-4 grid grid-cols-2 gap-3 rounded-lg bg-[#112438]/80 px-4 py-3 text-sm tabular-nums">
-                <div>
-                  <div className="text-xs uppercase tracking-wider text-[#b6d3e6]">Bells</div>
-                  <div className="mt-0.5 text-lg font-bold">
-                    {hud.bells} / {hud.totalBells}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs uppercase tracking-wider text-[#b6d3e6]">Time</div>
-                  <div className="mt-0.5 text-lg font-bold">{hud.timeText}</div>
-                </div>
-              </div>
-              <div className="mt-5 flex flex-col gap-2.5">
-                <button
-                  type="button"
-                  onClick={handleResume}
-                  className="w-full rounded-lg bg-[#d22a22] px-4 py-2.5 text-sm font-semibold text-[#fffaf0] transition-colors hover:bg-[#b8221b]"
-                >
-                  Resume
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    engineRef.current?.flight.restart(true);
-                    engineRef.current?.resume();
-                  }}
-                  className="w-full rounded-lg bg-[#274868] px-4 py-2.5 text-sm font-semibold text-[#fffaf0] transition-colors hover:bg-[#325b82]"
-                >
-                  Restart Flight
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRestart}
-                  className="w-full rounded-lg border border-[#fffaf0]/20 bg-transparent px-4 py-2 text-sm font-semibold text-[#d7ebf8] transition-colors hover:bg-[#274868]/60"
-                >
-                  Back to Title
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+      {!webgl2 && (
+        <div id="nogl">
+          This game needs WebGL 2.
+          <br />
+          Turn on hardware acceleration in the browser or try another one.
+        </div>
+      )}
+    </>
   );
 }
